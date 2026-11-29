@@ -6,8 +6,11 @@
 # The function migrates its own database on start, so no database credentials are needed here.
 #
 # Variables: AKORA_API_URL (required), AKORA_REPO (default edmaor/akora), AKORA_REF (default main),
-#            SUPABASE_PROJECT_REF (optional)
-# Secrets:   SUPABASE_ACCESS_TOKEN (only with SUPABASE_PROJECT_REF; full account access)
+#            SUPABASE_PROJECT_REF (optional),
+#            AKORA_SITE_URL (with a custom domain, e.g. https://akora.maorlabs.com; default is
+#            https://<owner>.github.io/<this repo>/)
+# Secrets:   SUPABASE_ACCESS_TOKEN (only with SUPABASE_PROJECT_REF; full account access),
+#            AKORA_REPO_TOKEN (only while the akora repo is private: read access to its contents)
 
 name: Deploy
 
@@ -34,15 +37,20 @@ jobs:
         with:
           repository: ${{ env.AKORA_REPO }}
           ref: ${{ env.AKORA_REF }}
+          # Only needed while the akora repo is private: a fine-grained token that can read it.
+          token: ${{ secrets.AKORA_REPO_TOKEN || github.token }}
       - uses: supabase/setup-cli@v1
       - name: Deploy function
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           REF: ${{ vars.SUPABASE_PROJECT_REF }}
           OWNER: ${{ github.repository_owner }}
+          SITE_URL: ${{ vars.AKORA_SITE_URL }}
         run: |
-          # Browsers send the Pages origin in lower case; the CORS check is an exact match.
-          supabase secrets set --project-ref "$REF" "AKORA_CORS_ORIGINS=https://${OWNER,,}.github.io"
+          # Browsers send the origin in lower case; the CORS check is an exact match.
+          ORIGIN="https://${OWNER,,}.github.io"
+          if [ -n "$SITE_URL" ]; then ORIGIN="$(echo "$SITE_URL" | sed -E 's#^(https?://[^/]+).*#\1#')"; fi
+          supabase secrets set --project-ref "$REF" "AKORA_CORS_ORIGINS=$ORIGIN"
           supabase functions deploy akora --project-ref "$REF" --no-verify-jwt
 
   web:
@@ -62,6 +70,8 @@ jobs:
         with:
           repository: ${{ env.AKORA_REPO }}
           ref: ${{ env.AKORA_REF }}
+          # Only needed while the akora repo is private: a fine-grained token that can read it.
+          token: ${{ secrets.AKORA_REPO_TOKEN || github.token }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
@@ -71,7 +81,8 @@ jobs:
       - name: Build
         run: pnpm --filter @maorlabs/akora-web build
         env:
-          AKORA_WEB_BASE: /${{ github.event.repository.name }}/
+          # On a custom domain the app sits at the root; on <owner>.github.io under /<repo>/.
+          AKORA_WEB_BASE: ${{ vars.AKORA_SITE_URL != '' && '/' || format('/{0}/', github.event.repository.name) }}
           VITE_AKORA_API_URL: ${{ vars.AKORA_API_URL }}
       # Pages has no rewrite rules; serving the app as the 404 page makes deep links survive a
       # refresh, at the cost of a 404 status the browser never shows.

@@ -40,6 +40,11 @@ jobs:
           # Only needed while the akora repo is private: a fine-grained token that can read it.
           token: ${{ secrets.AKORA_REPO_TOKEN || github.token }}
       - uses: supabase/setup-cli@v1
+        with:
+          # The action's default (2.20) bundles in Docker with only supabase/functions mounted, so
+          # the function's imports from presentation/ are not found. This is the version the
+          # function was first deployed with.
+          version: 2.120.0
       - name: Deploy function
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

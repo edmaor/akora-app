@@ -58,18 +58,12 @@ jobs:
           supabase secrets set --project-ref "$REF" "AKORA_CORS_ORIGINS=$ORIGIN"
           supabase functions deploy akora --project-ref "$REF" --no-verify-jwt
 
-  web:
-    name: GitHub Pages
+  build:
+    name: Build the web app
     needs: api
     # Still deploy the web app when the function is deployed some other way.
     if: always() && needs.api.result != 'failure'
     runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -95,5 +89,20 @@ jobs:
       - uses: actions/upload-pages-artifact@v4
         with:
           path: presentation/web/dist
+
+  # A job of its own, as in GitHub's Pages template: deploying in the same job as the upload
+  # sometimes looks for the artifact before GitHub lists it ("No artifacts named github-pages").
+  web:
+    name: GitHub Pages
+    needs: build
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4
